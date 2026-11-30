@@ -188,6 +188,7 @@ model_list:
     model: openrouter/~typesafe/jev-latest
     api_key: os.environ/OPENROUTER_API_KEY
   model_info:
+    mode: decisions # registers the deployment as a Decision Model rather than a standard text-generation chat model
     id: openrouter-jev-latest
 - model_name: gemini-3.8-flash
   litellm_params:
