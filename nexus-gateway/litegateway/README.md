@@ -1,82 +1,87 @@
-# Litegateway
+# LiteGateway
 
-A [LiteLLM](https://github.com/BerriAI/litellm) proxy that fronts the models used by the Agneya platform. It provides a single OpenAI-compatible endpoint with per-model routing, ordered deployment fallbacks, and Langfuse-based observability.
+LiteGateway runs the [LiteLLM proxy](https://docs.litellm.ai/) for Agneya. Clients call one OpenAI-compatible endpoint using public model names. The proxy selects a provider, handles configured failovers, and can send traces to Langfuse.
 
-## What it does
+## Quickstart
 
-- **Single OpenAI-compatible entry point** — clients call the proxy with a model name; you never hardcode a provider.
-- **Cross-provider deployments** — each public model name maps to one or more "deployments" (e.g. OpenRouter vs DeepInfra vs QwenCloud). Lower `order` wins; higher-order deployments are used as fallbacks.
-- **Chained failover** — `router_settings.fallbacks` defines cross-model backups. LiteLLM follows nested chains and skips targets already tried for a request.
-- **Health-based cooldown** — after `allowed_fails` counted failures inside the window, a deployment cools down for `cooldown_time` seconds before being retried.
-- **Decision Model for jev** — `jev` is registered with `mode: decisions`, not as a standard text-generation chat model.
-- **Langfuse tracing** — successful and failed calls are sent to Langfuse via `success_callback` / `failure_callback`.
-
-## Setup
-
-Requires Python 3.14 and `uv`. From this directory:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). Run these commands from `nexus-gateway/litegateway/`, which has its own `uv.lock`:
 
 ```sh
+uv python install 3.14
 uv sync --locked
+cp -n .env.example .env
+chmod 600 .env
 ```
 
-Copy the example env file and fill in real values:
+Edit `.env` and replace the `LITELLM_MASTER_KEY` placeholder with `sk-` followed by the output of `openssl rand -hex 32`. Set `OPENROUTER_API_KEY` to your own key for the chat smoke test below. Fill in `DEEPINFRA_API_KEY` and `QWENCLOUD_API_KEY` only if you use those deployments, including as backups. Leave unused provider variables unset rather than keeping placeholder values. Never commit `.env`.
+
+The checked-in config enables Langfuse callbacks. If you're not setting up [tracing](#langfuse-tracing), copy `config.yaml` to `config.local.yaml` and remove the `success_callback` and `failure_callback` lines from the copy. Use that file in place of `config.yaml` in the start command and keep the copy out of commits.
 
 ```sh
-cp .env.example .env
+uv run --locked --env-file .env litellm \
+  --config config.yaml --host 127.0.0.1 --port 4000
 ```
 
-`.env` is git-ignored and must never be committed. It needs:
-
-- `LITELLM_MASTER_KEY` — proxy authentication key (a unique `sk-...` value).
-- Provider keys — `OPENROUTER_API_KEY`, `DEEPINFRA_API_KEY`, `QWENCLOUD_API_KEY`.
-- Langfuse — `LANGFUSE_HOST`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`.
-
-## Running
+In another terminal, from the same directory, list the available model groups:
 
 ```sh
-uv run litellm --config config.yaml --host 0.0.0.0 --port 4000
+uv run --locked --env-file .env sh -c '
+  curl -fsS -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
+    http://127.0.0.1:4000/v1/models
+'
 ```
 
-The proxy exposes the OpenAI-compatible API under `/v1`. Point clients at `http://<host>:4000/v1` with `Authorization: Bearer $LITELLM_MASTER_KEY`.
+Then test a real completion. This sends a request to a hosted provider and may incur a small charge:
 
-## How the config works
+```sh
+uv run --locked --env-file .env sh -c '
+  curl --fail-with-body -sS http://127.0.0.1:4000/v1/chat/completions \
+    -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
+    -H "Content-Type: application/json" --data-binary @-
+' <<'JSON'
+{"model":"inkling-2-small","messages":[{"role":"user","content":"Say hello in one sentence."}]}
+JSON
+```
 
-`config.yaml` is the single source of truth for the model surface.
+A successful `/v1/models` call verifies proxy connectivity and authentication, not upstream credentials or model availability. Use `http://127.0.0.1:4000/v1` as the client base URL and the **proxy master key**, not a provider key, for authentication. A plain `curl` command does not read `.env`.
 
-- **`model_list`** — each entry is a `model_name` (the public name clients use) plus `litellm_params` (the actual provider model and credentials) and a `model_info` block (a stable, unique `id` and optional `mode`).
-  - Deployments sharing a `model_name` form a group. `order` lower = preferred. Omitting `order` treats the deployment as part of the default fallback order.
-  - `api_key: os.environ/<NAME>` reads the key from the environment, so no secrets live in this file.
-  - `mode: responses` (for the `gpt-6.2-sol` group) selects the Responses API instead of chat completions.
-- **`router_settings`** — controls retries, timeout, parallel request limits, pre-call checks, the routing strategy (`simple-shuffle`), cooldown behavior, and the chained `fallbacks` map.
-- **Local (loopback) models** — `inkling-2-mini-speed` and `inkling-2-mini-quality` are served by MTPLX on `127.0.0.1:8001` and `127.0.0.1:8000` respectively. These are loopback-only deployments; they are not reachable from outside the machine and are excluded from the hosted-provider fallback chains.
+## Model groups and API routes
 
-## Model groups
+Use `model_name` as the client-facing name. Deployments with the same name form a group; lower `litellm_params.order` values are preferred. `model_info.id` identifies an individual deployment for debugging; it is not the public model name. See [config.yaml](config.yaml) for exact upstream model IDs, priorities, and deployment IDs.
 
-| Public model | Deployments (order) |
-| --- | --- |
-| `gpt-6.2-sol` | `chatgpt/gpt-6.2-sol` (1), `openrouter/openai/gpt-6.2-sol` (2) — mode: responses |
-| `claude-opus-5` | `openrouter/anthropic/claude-opus-5` (1), `deepinfra/anthropic/claude-opus-5` (2) |
-| `deepseek-v4-pro` | `openrouter/deepseek/deepseek-v4-pro` (1), `deepinfra/deepseek-ai/DeepSeek-V4-Pro` (2) |
-| `glm-5.3` | `openrouter/z-ai/glm-5.3` (1), `deepinfra/zai-org/GLM-5.3` (2) |
-| `inkling-2-small` | `openrouter/thinkingmachines/inkling-2-small` (1), `deepinfra/thinkingmachines/Inkling-2-Small` (2) |
-| `deepseek-v4.1-flash` | `openrouter/deepseek/deepseek-v4.1-flash` (1), `deepinfra/deepseek-ai/DeepSeek-V4.1-Flash` (2) |
-| `kimi-k2.7-code` | `openrouter/moonshotai/kimi-k2.7-code` |
-| `kimi-k3.1-pro` | `openrouter/moonshotai/kimi-k3.1-pro` (1), `deepinfra/moonshotai/Kimi-K3.1-Pro` (2) |
-| `qwen3.8-flash` | `qwencloud/qwen3.8-flash` (1), `openrouter/qwen/qwen3.8-flash` (2), `deepinfra/Qwen/Qwen3.8-Flash` (3) |
-| `qwen3.8-max` | `qwencloud/qwen3.8-max` (1), `openrouter/qwen/qwen3.8-max-0902` (2), `deepinfra/Qwen/Qwen3.8-Max` (3) |
-| `jev` | `openrouter/~typesafe/jev-latest` — `mode: decisions` |
-| `gemini-3.8-flash` | `openrouter/google/gemini-3.8-flash` |
-| `gemini-4-neon` | `openrouter/google/gemini-4-neon` — mode: chat |
-| `inkling-2-mini-speed` | MTPLX loopback `127.0.0.1:8001` |
-| `inkling-2-mini-quality` | MTPLX loopback `127.0.0.1:8000` |
+| Public model | Provider priority | API |
+| --- | --- | --- |
+| `gpt-6.2-sol` | ChatGPT/Codex → OpenRouter | `/v1/responses` |
+| `claude-opus-5`, `deepseek-v4-pro`, `glm-5.3`, `inkling-2-small`, `deepseek-v4.1-flash`, `kimi-k3.1-pro` | OpenRouter → DeepInfra | `/v1/chat/completions` |
+| `qwen3.8-flash`, `qwen3.8-max` | Qwen Cloud → OpenRouter → DeepInfra | `/v1/chat/completions` |
+| `kimi-k2.7-code`, `gemini-3.8-flash`, `gemini-4-neon` | OpenRouter | `/v1/chat/completions` |
+| `jev` | OpenRouter | `/v1/decisions` (`mode: decisions`) |
+| `inkling-2-mini-speed`, `inkling-2-mini-quality` | Local MTPLX | `/v1/chat/completions` |
 
-## Failure modes to watch
+The primary `gpt-6.2-sol` deployment requires a separate interactive ChatGPT device-code login. It isn't needed for the OpenRouter chat smoke test:
 
-- **All deployments in a group fail** — the request is not retried; the caller sees an error. Check `router_settings.fallbacks` to confirm the chain is defined.
-- **Cooldown after repeated failures** — a deployment is skipped for `cooldown_time` seconds after `allowed_fails` counted failures. Check Langfuse traces for the failure reason.
-- **Loopback models unavailable** — the MTPLX endpoints are local; if the local server is down, those models fail. They are not part of the hosted fallback chains, so they won't be used as backups.
+```sh
+uv run --locked --env-file .env python -c 'from litellm.llms.chatgpt.authenticator import Authenticator; Authenticator().get_access_token()'
+```
 
-## Known limitations
+Complete the browser sign-in when prompted. Don't share the device code or the resulting auth file.
 
-- `litegateway` itself is a stub package (`src/litegateway/__init__.py`); the proxy runs through the `litellm` CLI, not through this package.
-- No automated tests yet.
+### Retries and failover
+
+- `router_settings` configures two retries, a fallback depth limit of three, a 120-second timeout, and a default parallel-request limit of three. These do not guarantee that every failure is retried or that the entire client request finishes within 120 seconds.
+- The router can move between providers in a group before following `router_settings.fallbacks` to a different model. Chains can be nested; already-attempted targets are skipped. When no eligible attempt succeeds, the caller receives an error.
+- Deployments can be skipped during their configured 60-second cooldown. `allowed_fails: 3` sets the tolerance for counted failures; not every error counts the same way. Use the deployment ID when investigating logs or traces.
+
+### Optional local models
+
+On a compatible Apple Silicon Mac, start MTPLX with the speed model ID `inkling-2-mini-speed` at `127.0.0.1:8001` and the quality model ID `inkling-2-mini-quality` at `127.0.0.1:8000`. To have both available, run one server per model. Each local deployment is configured for one parallel request. Speed can fall back to Quality; neither is a backup for a hosted group.
+
+## Langfuse tracing
+
+With the checked-in callbacks enabled, LiteGateway sends successful and failed model-call telemetry to Langfuse. Use an existing Langfuse project or [run Langfuse locally with Docker Compose](https://langfuse.com/self-hosting/deployment/docker-compose) using OrbStack or another Docker runtime. Docker isn't required for LiteGateway itself or when using an existing Langfuse instance. The Langfuse Python SDK is already included in the locked dependencies.
+
+Set `LANGFUSE_HOST` (e.g. `http://localhost:3000` for a local instance), `LANGFUSE_PUBLIC_KEY`, and `LANGFUSE_SECRET_KEY` in `.env` using the project API key pair. Restart the proxy, run the chat smoke test, then look for the trace in the Langfuse project. If the completion succeeds but no trace appears, check the proxy terminal for export errors and verify the host and keys point to the same project.
+
+**Privacy:** `turn_off_message_logging: false` currently permits prompt and response content in traces. Set it to `true` before tracing requests containing private code or user data. Request metadata may still be recorded.
+
+The `litellm` CLI runs the proxy; `src/litegateway/` is a package stub, not a second gateway implementation.
