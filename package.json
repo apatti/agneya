@@ -1,0 +1,11 @@
+{
+  "name": "agneya",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "typecheck": "pnpm -r run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

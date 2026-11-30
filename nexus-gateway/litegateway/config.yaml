@@ -1,0 +1,223 @@
+litellm_settings:
+  success_callback: ["langfuse"]
+  failure_callback: ["langfuse"]
+  turn_off_message_logging: false
+router_settings:
+  num_retries: 2
+  max_fallbacks: 3
+  timeout: 120
+  default_max_parallel_requests: 3
+  enable_pre_call_checks: true
+  routing_strategy: simple-shuffle
+
+  # cooldown
+  allowed_fails: 3 # Tolerate three counted deployment failures within the failure-count window
+  cooldown_time: 60 # Cooldown time in seconds
+
+  # Cross-model backups. Provider failover stays in the model group below.
+  # LiteLLM can follow nested chains and skips targets already tried for the request.
+  fallbacks:
+  - claude-opus-5: [gemini-4-neon, kimi-k3.1-pro]
+  - gemini-4-neon: [claude-opus-5, deepseek-v4-pro]
+  - glm-5.3: [kimi-k2.7-code, inkling-2-small]
+  - inkling-2-small: [glm-5.3, qwen3.8-max]
+  - deepseek-v4.1-flash: [gemini-3.8-flash, qwen3.8-flash]
+  - inkling-2-mini-speed: [inkling-2-mini-quality]
+
+# Deployments with the same model_name form a group. Lower order is preferred.
+# model_info.id is a stable, unique deployment identifier, not a public model name.
+model_list:
+- model_name: gpt-6.2-sol
+  litellm_params:
+    model: chatgpt/gpt-6.2-sol
+    order: 1
+  model_info:
+    id: codex-gpt-6.2-sol
+    mode: responses
+- model_name: gpt-6.2-sol
+  litellm_params:
+    model: openrouter/openai/gpt-6.2-sol
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 2
+  model_info:
+    id: openrouter-gpt-6.2-sol
+    mode: responses
+
+- model_name: claude-opus-5
+  litellm_params:
+    model: openrouter/anthropic/claude-opus-5
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 1
+  model_info:
+    id: openrouter-claude-opus-5
+- model_name: claude-opus-5
+  litellm_params:
+    model: deepinfra/anthropic/claude-opus-5
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 2
+  model_info:
+    id: deepinfra-claude-opus-5
+
+- model_name: deepseek-v4-pro
+  litellm_params:
+    model: openrouter/deepseek/deepseek-v4-pro
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 1
+  model_info:
+    id: openrouter-deepseek-v4-pro
+- model_name: deepseek-v4-pro
+  litellm_params:
+    model: deepinfra/deepseek-ai/DeepSeek-V4-Pro
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 2
+  model_info:
+    id: deepinfra-deepseek-v4-pro
+
+- model_name: glm-5.3
+  litellm_params:
+    model: openrouter/z-ai/glm-5.3
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 1
+  model_info:
+    id: openrouter-glm-5.3
+- model_name: glm-5.3
+  litellm_params:
+    model: deepinfra/zai-org/GLM-5.3
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 2
+  model_info:
+    id: deepinfra-glm-5.3
+
+- model_name: inkling-2-small
+  litellm_params:
+    model: openrouter/thinkingmachines/inkling-2-small
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 1
+  model_info:
+    id: openrouter-inkling-2-small
+- model_name: inkling-2-small
+  litellm_params:
+    model: deepinfra/thinkingmachines/Inkling-2-Small
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 2
+  model_info:
+    id: deepinfra-inkling-2-small
+
+- model_name: deepseek-v4.1-flash
+  litellm_params:
+    model: openrouter/deepseek/deepseek-v4.1-flash
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 1
+  model_info:
+    id: openrouter-deepseek-v4.1-flash
+- model_name: deepseek-v4.1-flash
+  litellm_params:
+    model: deepinfra/deepseek-ai/DeepSeek-V4.1-Flash
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 2
+  model_info:
+    id: deepinfra-deepseek-v4.1-flash
+
+- model_name: kimi-k2.7-code
+  litellm_params:
+    model: openrouter/moonshotai/kimi-k2.7-code
+    api_key: os.environ/OPENROUTER_API_KEY
+  model_info:
+    id: openrouter-kimi-k2.7-code
+- model_name: kimi-k3.1-pro
+  litellm_params:
+    model: openrouter/moonshotai/kimi-k3.1-pro
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 1
+  model_info:
+    id: openrouter-kimi-k3.1-pro
+- model_name: kimi-k3.1-pro
+  litellm_params:
+    model: deepinfra/moonshotai/Kimi-K3.1-Pro
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 2
+  model_info:
+    id: deepinfra-kimi-k3.1-pro
+
+- model_name: qwen3.8-flash
+  litellm_params:
+    model: qwencloud/qwen3.8-flash
+    api_key: os.environ/QWENCLOUD_API_KEY
+    order: 1
+  model_info:
+    id: qwencloud-qwen3.8-flash
+- model_name: qwen3.8-flash
+  litellm_params:
+    model: openrouter/qwen/qwen3.8-flash
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 2
+  model_info:
+    id: openrouter-qwen3.8-flash
+- model_name: qwen3.8-flash
+  litellm_params:
+    model: deepinfra/Qwen/Qwen3.8-Flash
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 3
+  model_info:
+    id: deepinfra-qwen3.8-flash
+
+- model_name: qwen3.8-max
+  litellm_params:
+    model: qwencloud/qwen3.8-max
+    api_key: os.environ/QWENCLOUD_API_KEY
+    order: 1
+  model_info:
+    id: qwencloud-qwen3.8-max
+- model_name: qwen3.8-max
+  litellm_params:
+    model: openrouter/qwen/qwen3.8-max-0902
+    api_key: os.environ/OPENROUTER_API_KEY
+    order: 2
+  model_info:
+    id: openrouter-qwen3.8-max-0902
+- model_name: qwen3.8-max
+  litellm_params:
+    model: deepinfra/Qwen/Qwen3.8-Max
+    api_key: os.environ/DEEPINFRA_API_KEY
+    order: 3
+  model_info:
+    id: deepinfra-qwen3.8-max
+
+- model_name: jev
+  litellm_params:
+    model: openrouter/~typesafe/jev-latest
+    api_key: os.environ/OPENROUTER_API_KEY
+  model_info:
+    id: openrouter-jev-latest
+- model_name: gemini-3.8-flash
+  litellm_params:
+    model: openrouter/google/gemini-3.8-flash
+    api_key: os.environ/OPENROUTER_API_KEY
+  model_info:
+    id: openrouter-gemini-3.8-flash
+- model_name: gemini-4-neon
+  litellm_params:
+    model: openrouter/google/gemini-4-neon
+    api_key: os.environ/OPENROUTER_API_KEY
+  model_info:
+    id: openrouter-gemini-4-neon
+    mode: chat
+
+# MTPLX serves one loaded model per process. These endpoints are loopback only.
+# The OpenAI client requires a non-empty key even when MTPLX auth is disabled.
+- model_name: inkling-2-mini-speed
+  litellm_params:
+    model: openai/inkling-2-mini-speed
+    api_base: http://127.0.0.1:8001/v1
+    api_key: mtplx-local
+    max_parallel_requests: 1 # setting to 1 to avoid GPU overuse
+  model_info:
+    id: mtplx-inkling-2-mini-speed
+- model_name: inkling-2-mini-quality
+  litellm_params:
+    model: openai/inkling-2-mini-quality
+    api_base: http://127.0.0.1:8000/v1
+    api_key: mtplx-local
+    max_parallel_requests: 1 # setting to 1 to avoid GPU overuse
+  model_info:
+    id: mtplx-inkling-2-mini-quality

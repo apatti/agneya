@@ -1,0 +1,6 @@
+[tool.uv.workspace]
+members = [
+    "nexus-gateway",
+    "nexus-gateway/litellm",
+    "nexus-gateway/litegateway",
+]
