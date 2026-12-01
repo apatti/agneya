@@ -191,6 +191,8 @@ importers:
 
   cockpit: {}
 
+  harness: {}
+
   throne-orchestrator: {}
 
 packages:
