@@ -1,4 +1,4 @@
-import { createProvider, envApiKeyAuth, type Model } from "@earendil-works/pi-ai";
+import { createProvider, type CreateProviderOptions, type Provider, type RefreshModelsContext } from "@earendil-works/pi-ai/models";
 import {
   openAICompletionsApi,
 } from "@earendil-works/pi-ai/api/openai-completions.lazy";
@@ -8,6 +8,9 @@ import {
 } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 
 type GatewayApi = "openai-completions" | "openai-responses";
+type GatewayModel = ReturnType<Provider<GatewayApi>["getModels"]>[number];
+type GatewayApiKeyAuth = NonNullable<CreateProviderOptions<GatewayApi>["auth"]["apiKey"]>;
+type GatewayAuthInput = Parameters<GatewayApiKeyAuth["resolve"]>[0];
 
 type ModelGroupInfo = {
   model_group: string;
@@ -32,14 +35,25 @@ export function nexusGateWayLiteProvider() {
     id: providerId,
     baseUrl,
     auth: {
-      apiKey: envApiKeyAuth("NEXUS_GATEWAY_API_KEY", ["LITELLM_MASTER_KEY"]),
+      apiKey: {
+        name: "Nexus Gateway API key",
+        async resolve({ ctx, credential, signal }: GatewayAuthInput) {
+          signal.throwIfAborted();
+          if (credential?.key) {
+            return { auth: { apiKey: credential.key }, env: credential.env, source: "stored credential" };
+          }
+          const apiKey = await ctx.env("LITELLM_MASTER_KEY");
+          signal.throwIfAborted();
+          return apiKey ? { auth: { apiKey }, source: "LITELLM_MASTER_KEY" } : undefined;
+        },
+      },
     },
     api: {
       "openai-completions": openAICompletionsApi(),
       "openai-responses": openAIResponsesApi(),
     },
     models: [],
-    async fetchModels({ credential, signal }) {
+    async fetchModels({ credential, signal }: RefreshModelsContext) {
       const key = credential?.type === "api_key"
         ? credential.key ?? process.env.LITELLM_MASTER_KEY
         : process.env.LITELLM_MASTER_KEY;
@@ -65,12 +79,12 @@ function toPiModels(
   payload: { data: ModelGroupInfo[] },
   provider: string,
   baseUrl: string,
-): Model<GatewayApi>[] {
+): GatewayModel[] {
   if (!Array.isArray(payload?.data)) {
     throw new Error("LiteGateway model-group response is missing its data array");
   }
 
-  const models: Model<GatewayApi>[] = [];
+  const models: GatewayModel[] = [];
   for (const group of payload.data) {
     if (typeof group?.model_group !== "string" || !group.model_group) continue;
     // Some chat groups in LiteGateway do not report a mode.
@@ -92,6 +106,9 @@ function toPiModels(
       baseUrl,
       api: group.mode === "responses" ? "openai-responses" : "openai-completions",
       reasoning: group.supports_reasoning === true,
+      ...(group.model_group === "gpt-6.2-sol" && group.mode === "responses"
+        ? { thinkingLevelMap: { off: null } }
+        : {}),
       input: group.supports_vision === true ? ["text", "image"] : ["text"],
       contextWindow,
       maxTokens,

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:gateway": "node --env-file-if-exists=../nexus-gateway/litegateway/.env --test --test-name-pattern='^(discovers|excludes)' tests/nexus-gateway-provider.test.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "^1.7.0",

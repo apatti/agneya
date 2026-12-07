@@ -14,3 +14,13 @@ Pi Durable stores each run in `./sessions/session_<runId>.sqlite`, relative to t
 - `stop()` requests cancellation; it leaves a run that has already finished unchanged.
 
 From the repository root, run `pnpm --filter @agneya/harness typecheck`.
+
+## Nexus Gateway provider smoke test
+
+Start [LiteGateway](../nexus-gateway/litegateway/README.md#quickstart). Then run this from the repository root with Node.js 22.18 or newer:
+
+```sh
+pnpm --filter @agneya/harness test:gateway
+```
+
+This runs the catalog and API-mapping checks without starting Pi Durable or sending a model prompt. The script loads LiteGateway’s `.env` if it exists. Set `LITELLM_MASTER_KEY` in your environment if you do not use that file. The script excludes inference tests, which send live requests and may incur charges.

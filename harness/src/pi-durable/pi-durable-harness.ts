@@ -2,10 +2,11 @@ import type { AgentHarness } from "../contracts/agent-harness.js";
 import type { AgentRun, AgentRunRequest, AgentRunStatus } from "../contracts/types.js";
 import { mkdir, stat } from "node:fs/promises";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { AssistantEntry, createRegistry, Harness, type Conversation, type Submission, type SubmissionRecord } from "@earendil-works/pi-durable";
+import { AssistantEntry, createRegistry, Harness, type Conversation, type Submission, type SubmissionRecord, type Tx } from "@earendil-works/pi-durable";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { nexusGateWayLiteProvider } from "./nexus-gateway-litellm-provider.js";
 
 type LoadedRun = { runId: string; harness: Harness; root: Conversation; submission: Submission };
 
@@ -28,8 +29,9 @@ export class PiDurable implements AgentHarness {
     this.opening = true;
     let harness: Harness | undefined;
     try {
-      const provider = openaiProvider();
+      const provider = nexusGateWayLiteProvider();
       this.models.setProvider(provider);
+      await this.models.refresh();
       const model = this.models.getModel(provider.id, request.model);
       if (!model) throw new Error(`Unknown OpenAI model: ${request.model}`);
 
@@ -111,7 +113,7 @@ export class PiDurable implements AgentHarness {
       this.models.setProvider(openaiProvider());
       harness = await this.openHarness(path);
       const root = await harness.root(context);
-      const record = await root.commit((tx) => tx.submissionByRequest(root.id, runId), context);
+      const record = await root.commit((tx: Tx) => tx.submissionByRequest(root.id, runId), context);
       const submission = record && await harness.submission(record.id, context);
       if (!submission) throw new Error(`No saved submission for run ${runId}.`);
 
@@ -135,7 +137,7 @@ export class PiDurable implements AgentHarness {
     const run: AgentRun = { runId, status: toAgentRunStatus(record) };
     if (record.status === "done" && record.answer !== undefined) {
       const answerId = record.answer;
-      const answer = await root.commit((tx) => tx.entry(AssistantEntry, answerId), context);
+      const answer = await root.commit((tx: Tx) => tx.entry(AssistantEntry, answerId), context);
       const message = answer?.model?.[0];
       if (message?.role === "assistant") {
         run.result = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
@@ -155,7 +157,8 @@ function sessionPath(runId: string): string {
 }
 
 function toAgentRunStatus(record: SubmissionRecord): AgentRunStatus {
-  switch (record.status) {
+  const status = record.status;
+  switch (status) {
     case "queued": return "pending";
     case "placed": return "running";
     case "done": return "completed";
@@ -164,4 +167,5 @@ function toAgentRunStatus(record: SubmissionRecord): AgentRunStatus {
       if (record.reason === "interrupted") return "interrupted";
       return "failed";
   }
+  throw new Error(`Unexpected Pi Durable submission status: ${status}`);
 }
