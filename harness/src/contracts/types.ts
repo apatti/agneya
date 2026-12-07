@@ -1,3 +1,5 @@
+import { ExecutionPolicy, ReasoningEffort } from "./execution-policy.js";
+
 export interface AgentRunRequest{
   runId: string;
   agentId: string;
@@ -5,6 +7,8 @@ export interface AgentRunRequest{
   systemPrompt: string;
   task: string;
   workingDirectory: string;
+
+  executionPolicy: ExecutionPolicy
 }
 
 export type AgentRunStatus =
@@ -21,4 +25,14 @@ export interface AgentRun{
   status: AgentRunStatus;
   result?: string;
   error?: string;
+}
+
+export interface Agent{
+  agentId: string;
+  name: string;
+  description: string;
+  model: string;
+  systemPrompt: string;
+  reasoningEffort: ReasoningEffort;
+  workingDirectory: string;
 }

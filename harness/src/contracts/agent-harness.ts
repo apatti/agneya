@@ -10,4 +10,8 @@ export interface AgentHarness {
   stop(runId: string): Promise<void>;
 
   getStatus(runId: string): Promise<AgentRunStatus>;
+
+  waitForCompletion(runId: string): Promise<AgentRun>;
+
+  close(): Promise<void>;
 }
