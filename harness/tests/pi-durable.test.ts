@@ -15,6 +15,11 @@ import {
   afterEach,
 } from "node:test";
 
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+
 let harness: PiDurable;
 let workingDirectory: string;
 let runIds: string[];
@@ -474,4 +479,107 @@ test("rejects same run ID with a changed policy", async () => {
     }),
     /Tool policy mismatch/
   );
+});
+
+test("completes an autonomous coding task", async () => {
+  const request = createRequest({
+    systemPrompt: `
+You are a software engineering agent.
+
+Implement the requested functionality using
+the available coding tools.
+
+Write unit tests, execute them, and fix any
+failures before reporting completion.
+
+Do not install external dependencies.
+Work only within the current working directory.
+    `.trim(),
+
+    task: `
+Create calculator.ts with the following exported functions:
+
+- add(a: number, b: number): number
+- subtract(a: number, b: number): number
+- multiply(a: number, b: number): number
+- divide(a: number, b: number): number
+
+Division by zero must throw an Error.
+
+Create calculator.test.ts using node:test and
+node:assert/strict.
+
+Test all four operations and division by zero.
+
+Run (clear the parent Node test runner's worker markers):
+env -u NODE_TEST_CONTEXT -u NODE_TEST_WORKER_ID node --test calculator.test.ts
+
+Fix any failures and report the final test results.
+    `.trim(),
+
+    toolpolicy: {
+      capabilities: [
+        "filesystem.read",
+        "filesystem.write",
+        "shell.execute",
+      ],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+
+  const run = await harness.waitForCompletion(
+    request.runId
+  );
+
+  console.dir(run, { depth: null });
+
+  assert.equal(run.status, "completed", run.error);
+
+  // Verify the generated artifacts exist.
+  const source = await readFile(
+    join(workingDirectory, "calculator.ts"),
+    "utf8"
+  );
+
+  const tests = await readFile(
+    join(workingDirectory, "calculator.test.ts"),
+    "utf8"
+  );
+
+  assert.ok(source.length > 0);
+  assert.ok(tests.length > 0);
+
+  // Run a fresh Node test runner, not a child of the outer test worker.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_TEST_WORKER_ID;
+  const { stdout, stderr } = await execFileAsync(
+    process.execPath,
+    ["--test", "--test-reporter=tap", "calculator.test.ts"],
+    {
+      cwd: workingDirectory,
+      env,
+      timeout: 30_000,
+    }
+  );
+
+  console.log(stdout);
+  assert.match(stdout, /^# tests [1-9]\d*$/m, stderr || "No generated tests ran");
+  assert.match(stdout, /^# fail 0$/m);
+
+  const calculator = await import(
+    join(workingDirectory, "calculator.ts")
+  );
+
+  assert.equal(calculator.add(2, 3), 5);
+  assert.equal(calculator.subtract(10, 4), 6);
+  assert.equal(calculator.multiply(3, 4), 12);
+  assert.equal(calculator.divide(10, 2), 5);
+
+  assert.equal(calculator.add(-2, 3), 1);
+  assert.equal(calculator.multiply(10, 0), 0);
+
+  assert.throws(() => calculator.divide(10, 0));
 });
