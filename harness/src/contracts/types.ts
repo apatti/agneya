@@ -1,4 +1,5 @@
 import { ExecutionPolicy, ReasoningEffort } from "./execution-policy.js";
+import { ToolPolicy } from "./tool-policy.ts";
 
 export interface AgentRunRequest{
   runId: string;
@@ -8,6 +9,7 @@ export interface AgentRunRequest{
   task: string;
   workingDirectory: string;
 
+  toolpolicy: ToolPolicy
   executionPolicy: ExecutionPolicy
 }
 

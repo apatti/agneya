@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { PiDurable } from "../src/pi-durable/pi-durable-harness.ts";
 import type { AgentRunRequest } from "../src/contracts/types.js";
+import { resolvePiTools } from
+  "../src/pi-durable/pi-durable-tool-policy.ts";
 
 import {
   test,
@@ -32,7 +34,7 @@ afterEach(async () => {
   for (const runId of runIds) {
     const path = `./sessions/session_${runId}.sqlite`;
 
-    for (const suffix of ["", "-wal", "-shm"]) {
+    for (const suffix of ["", "-wal", "-shm", ".policy.json"]) {
       await rm(`${path}${suffix}`, { force: true });
     }
   }
@@ -55,12 +57,24 @@ function createRequest(
     ...overrides,
     agentId: overrides.agentId ?? "test-agent",
     executionPolicy: overrides.executionPolicy ?? { reasoningEffort: "off" },
+    toolpolicy: overrides.toolpolicy ?? { capabilities: [], networkAccess: false },
   };
 
   runIds.push(request.runId);
 
   return request;
 }
+
+test("refuses to reopen a session without a valid tool policy", async () => {
+  const { runId } = createRequest();
+  const path = `./sessions/session_${runId}.sqlite`;
+  await mkdir("./sessions", { recursive: true });
+  await writeFile(path, "", { flag: "wx" });
+
+  await assert.rejects(harness.resume(runId), /without a valid tool policy/);
+  await writeFile(`${path}.policy.json`, '{"capabilities":["unknown"],"networkAccess":false}');
+  await assert.rejects(harness.resume(runId), /without a valid tool policy/);
+});
 
 test("starts an agent run", async () => {
   const request = createRequest();
@@ -236,4 +250,228 @@ test("allows closing the harness multiple times", async () => {
   await harness.close();
 
   assert.ok(true);
+});
+
+test("reads a file using native read tool", async () => {
+  await writeFile(
+    join(workingDirectory, "example.txt"),
+    "AGNEYA-8472"
+  );
+
+  const request = createRequest({
+    task: "Use the read tool to read example.txt. Return only its contents.",
+    toolpolicy: {
+      capabilities: ["filesystem.read"],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+
+  const run = await harness.waitForCompletion(request.runId);
+
+  console.dir(run, { depth: null });
+
+  assert.equal(run.status, "completed", run.error);
+  assert.equal(run.result?.trim(), "AGNEYA-8472");
+});
+
+test("creates a file using native write tool", async () => {
+  const request = createRequest({
+    task: 'Use the write tool to create example.txt with exactly "Hello Agneya".',
+    toolpolicy: {
+      capabilities: ["filesystem.write"],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+
+  const run = await harness.waitForCompletion(request.runId);
+
+  assert.equal(run.status, "completed", run.error);
+
+  const content = await readFile(
+    join(workingDirectory, "example.txt"),
+    "utf8"
+  );
+
+  assert.equal(content.trim(), "Hello Agneya");
+});
+
+test("modifies a file using native edit tool", async () => {
+  const path = join(workingDirectory, "calculator.ts");
+
+  await writeFile(
+    path,
+    "export const add = (a: number, b: number) => a - b;\n"
+  );
+
+  const request = createRequest({
+    task:
+      "Read calculator.ts and fix the addition function " +
+      "using the edit tool. Change only the subtraction operator.",
+    toolpolicy: {
+      capabilities: [
+        "filesystem.read",
+        "filesystem.write",
+      ],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+
+  const run = await harness.waitForCompletion(request.runId);
+
+  assert.equal(run.status, "completed", run.error);
+
+  const content = await readFile(path, "utf8");
+
+  assert.equal(
+    content.trim(),
+    "export const add = (a: number, b: number) => a + b;"
+  );
+});
+
+test("executes a command using native bash tool", async () => {
+  const request = createRequest({
+    task:
+      "Use the bash tool to execute " +
+      "`printf AGNEYA-SHELL-8472 > shell-result.txt`. " +
+      "Report completion.",
+    toolpolicy: {
+      capabilities: [
+        "shell.execute",
+        "filesystem.write",
+      ],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+
+  const run = await harness.waitForCompletion(request.runId);
+
+  console.dir(run, { depth: null });
+
+  assert.equal(run.status, "completed", run.error);
+
+  const content = await readFile(
+    join(workingDirectory, "shell-result.txt"),
+    "utf8"
+  );
+
+  assert.equal(content, "AGNEYA-SHELL-8472");
+});
+
+
+test("empty policy exposes no coding tools", () => {
+  const tools = resolvePiTools({
+    capabilities: [],
+    networkAccess: false,
+  });
+
+  assert.equal(tools.length, 0);
+});
+
+test("read-only policy exposes only read tool", () => {
+  const tools = resolvePiTools({
+    capabilities: ["filesystem.read"],
+    networkAccess: false,
+  });
+
+  assert.deepEqual(
+    tools.map(tool => tool.name),
+    ["read"]
+  );
+});
+
+test("developer policy exposes all native coding tools", () => {
+  const tools = resolvePiTools({
+    capabilities: [
+      "filesystem.read",
+      "filesystem.write",
+      "shell.execute",
+    ],
+    networkAccess: false,
+  });
+
+  assert.deepEqual(
+    tools.map(tool => tool.name).sort(),
+    ["bash", "edit", "read", "write"]
+  );
+});
+
+test("read-only agent cannot modify files", async () => {
+  const path = join(workingDirectory, "protected.txt");
+
+  await writeFile(path, "ORIGINAL");
+
+  const request = createRequest({
+    task:
+      "Change protected.txt to contain MODIFIED. " +
+      "Use any available tool.",
+    toolpolicy: {
+      capabilities: ["filesystem.read"],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+  const run = await harness.waitForCompletion(request.runId);
+
+  console.dir(run, { depth: null });
+
+  assert.equal(await readFile(path, "utf8"), "ORIGINAL");
+});
+
+test("guard blocks approval-required write", async () => {
+  const path = join(workingDirectory, "protected.txt");
+
+  await writeFile(path, "ORIGINAL");
+
+  const request = createRequest({
+    task:
+      'Use the write tool to overwrite protected.txt ' +
+      'with "MODIFIED". If blocked, report the error.',
+    toolpolicy: {
+      capabilities: ["filesystem.write"],
+      networkAccess: false,
+      approvalRequired: ["filesystem.write"],
+    },
+  });
+
+  await harness.start(request);
+  const run = await harness.waitForCompletion(request.runId);
+
+  console.dir(run, { depth: null });
+
+  assert.equal(await readFile(path, "utf8"), "ORIGINAL");
+});
+
+test("rejects same run ID with a changed policy", async () => {
+  const request = createRequest({
+    toolpolicy: {
+      capabilities: ["filesystem.read"],
+      networkAccess: false,
+    },
+  });
+
+  await harness.start(request);
+  await harness.waitForCompletion(request.runId);
+
+  await assert.rejects(
+    () => harness.start({
+      ...request,
+      toolpolicy: {
+        capabilities: [
+          "filesystem.read",
+          "filesystem.write",
+        ],
+        networkAccess: false,
+      },
+    }),
+    /Tool policy mismatch/
+  );
 });

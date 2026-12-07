@@ -6,8 +6,24 @@ import { AssistantEntry, createRegistry, Harness, type Conversation, type Submis
 import { createModels } from "@earendil-works/pi-ai/models";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { nexusGateWayLiteProvider } from "./nexus-gateway-litellm-provider.ts";
+import { createAgneyaToolGuard } from "./extensions/agneya-tool-guard.ts";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { readRunPolicy, saveRunPolicy } from "../persistence/run-policy-store.ts";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { isSupportedPiCapability, resolvePiTools } from "./pi-durable-tool-policy.ts";
+import { isDeepStrictEqual } from "node:util";
+import {
+  validateToolPolicy,
+  type ToolPolicy
+} from "../contracts/tool-policy.ts";
 
-type LoadedRun = { runId: string; harness: Harness; root: Conversation; submission: Submission };
+type LoadedRun = {
+  runId: string;
+  harness: Harness;
+  root: Conversation;
+  submission: Submission;
+  policy: ToolPolicy;
+};
 
 export class PiDurable implements AgentHarness {
   readonly name = "pi-durable";
@@ -18,6 +34,12 @@ export class PiDurable implements AgentHarness {
 
   async start(request: AgentRunRequest): Promise<AgentRun> {
     if (this.activeRun?.runId === request.runId) {
+      const policy = validateToolPolicy(request.toolpolicy, isSupportedPiCapability);
+
+      if (!isDeepStrictEqual(this.activeRun.policy, policy)) {
+        throw new Error(`Tool policy mismatch for run ${request.runId}.`);
+      }
+
       return this.describeRun(
         this.activeRun,
         await this.activeRun.submission.status(this.context)
@@ -35,27 +57,33 @@ export class PiDurable implements AgentHarness {
     this.opening = true;
     let harness: Harness | undefined;
     try {
-      const provider = nexusGateWayLiteProvider();
-      this.models.setProvider(provider);
-      await this.models.refresh();
+      const provider = await this.initializeModels();
       const model = this.models.getModel(provider.id, request.model);
       if (!model) throw new Error(`Unknown Nexus Gateway model: ${request.model}`);
 
       await mkdir("./sessions", { recursive: true, mode: 0o700 });
-      harness = await this.openHarness(path);
+      const policy = await saveRunPolicy(path, request.toolpolicy, isSupportedPiCapability);
+      harness = await this.openHarness(path, policy);
 
       const root = await harness.root(context, {
         agent: {
           model: { provider: provider.id, modelId: request.model },
           instructions: request.systemPrompt,
           cwd: request.workingDirectory,
+          tools: resolvePiTools(policy)
         },
       });
       const submission = await root.submit(
         { type: "input", content: request.task, requestId: request.runId },
         context,
       );
-      const loaded = { runId: request.runId, harness, root, submission };
+      const loaded: LoadedRun = {
+        runId: request.runId,
+        harness,
+        root,
+        submission,
+        policy
+      };
       const run = await this.describeRun(loaded, await submission.status(context));
       this.activeRun = loaded;
       return run;
@@ -116,16 +144,22 @@ export class PiDurable implements AgentHarness {
       // SQLite opens or creates files. Do not open a new database for an unknown run.
       const info = await stat(path, { throwIfNoEntry: false });
       if (!info?.isFile()) throw new Error(`No session database for run ${runId}.`);
-      const provider = nexusGateWayLiteProvider();
-      this.models.setProvider(provider);
-      await this.models.refresh();
-      harness = await this.openHarness(path);
+      const policy = await readRunPolicy(path, isSupportedPiCapability);
+      await this.initializeModels();
+      harness = await this.openHarness(path, policy);
       const root = await harness.root(context);
       const record = await root.commit((tx: Tx) => tx.submissionByRequest(root.id, runId), context);
       const submission = record && await harness.submission(record.id, context);
       if (!submission) throw new Error(`No saved submission for run ${runId}.`);
 
-      this.activeRun = { runId, harness, root, submission };
+      this.activeRun = {
+        runId,
+        harness,
+        root,
+        submission,
+        policy
+      };
+
       return this.activeRun;
     } catch (error) {
       await harness?.close(context);
@@ -135,9 +169,36 @@ export class PiDurable implements AgentHarness {
     }
   }
 
-  private async openHarness(path: string): Promise<Harness> {
+  private async openHarness(
+    path: string,
+    policy: ToolPolicy,
+  ): Promise<Harness> {
     const storage = await openNodeSqliteStorage(path);
-    return Harness.open(storage, { models: this.models, registry: createRegistry() }, this.context);
+    const registry = createRegistry();
+    registry.install(CodingTools);
+
+    const guard = createAgneyaToolGuard(policy);
+    registry.install(guard);
+    return Harness.open(
+      storage,
+      {
+        models: this.models,
+        registry,
+        settings: { extensions: [CodingTools, guard] },
+        env: ({ cwd }) =>
+          new NodeExecutionEnv({
+            cwd: cwd ?? process.cwd(),
+          }),
+      }, this.context);
+  }
+
+  private async initializeModels() {
+    const provider = nexusGateWayLiteProvider();
+
+    this.models.setProvider(provider);
+    await this.models.refresh();
+
+    return provider;
   }
 
   private async describeRun({ runId, root }: LoadedRun, record: SubmissionRecord): Promise<AgentRun> {
