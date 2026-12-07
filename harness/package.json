@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test:gateway": "node --env-file-if-exists=../nexus-gateway/litegateway/.env --test --test-name-pattern='^(discovers|excludes)' tests/nexus-gateway-provider.test.ts"
+    "test:gateway": "node --env-file-if-exists=../nexus-gateway/litegateway/.env --test --test-name-pattern='^(discovers|excludes)' tests/nexus-gateway-provider.test.ts",
+    "test:harness:pi-durable": "node --env-file-if-exists=../nexus-gateway/litegateway/.env --test tests/pi-durable.test.ts"
   },
   "dependencies": {
     "@earendil-works/chord": "^1.7.0",

@@ -4,9 +4,8 @@ import { mkdir, stat } from "node:fs/promises";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AssistantEntry, createRegistry, Harness, type Conversation, type Submission, type SubmissionRecord, type Tx } from "@earendil-works/pi-durable";
 import { createModels } from "@earendil-works/pi-ai/models";
-import { openaiProvider } from "@earendil-works/pi-ai/providers/openai";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { nexusGateWayLiteProvider } from "./nexus-gateway-litellm-provider.js";
+import { nexusGateWayLiteProvider } from "./nexus-gateway-litellm-provider.ts";
 
 type LoadedRun = { runId: string; harness: Harness; root: Conversation; submission: Submission };
 
@@ -24,6 +23,13 @@ export class PiDurable implements AgentHarness {
         await this.activeRun.submission.status(this.context)
       )
     }
+
+    if (this.opening || this.activeRun) {
+        throw new Error(
+          "This PiDurable instance already owns or is opening a run."
+        );
+    }
+
     const path = sessionPath(request.runId);
     const context = this.context;
     this.opening = true;
@@ -33,7 +39,7 @@ export class PiDurable implements AgentHarness {
       this.models.setProvider(provider);
       await this.models.refresh();
       const model = this.models.getModel(provider.id, request.model);
-      if (!model) throw new Error(`Unknown OpenAI model: ${request.model}`);
+      if (!model) throw new Error(`Unknown Nexus Gateway model: ${request.model}`);
 
       await mkdir("./sessions", { recursive: true, mode: 0o700 });
       harness = await this.openHarness(path);
@@ -76,11 +82,11 @@ export class PiDurable implements AgentHarness {
   }
 
   async getStatus(runId: string): Promise<AgentRunStatus> {
-    const run = this.activeRun;
-    if (!run || run.runId !== runId) {
-      throw new Error(`Run ${runId} is not loaded in this PiDurable instance.`);
-    }
-    return toAgentRunStatus(await run.submission.status(this.context));
+    const run = await this.loadRun(runId);
+
+    return toAgentRunStatus(
+      await run.submission.status(this.context)
+    );
   }
 
   async waitForCompletion(runId: string): Promise<AgentRun> {
@@ -110,7 +116,9 @@ export class PiDurable implements AgentHarness {
       // SQLite opens or creates files. Do not open a new database for an unknown run.
       const info = await stat(path, { throwIfNoEntry: false });
       if (!info?.isFile()) throw new Error(`No session database for run ${runId}.`);
-      this.models.setProvider(openaiProvider());
+      const provider = nexusGateWayLiteProvider();
+      this.models.setProvider(provider);
+      await this.models.refresh();
       harness = await this.openHarness(path);
       const root = await harness.root(context);
       const record = await root.commit((tx: Tx) => tx.submissionByRequest(root.id, runId), context);
