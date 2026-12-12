@@ -51,6 +51,9 @@ const server = `
         assert.equal(params.threadId, 'thread');
         assert.equal(params.input[0].text, 'Say hello');
         assert.equal(params.effort, 'low');
+        for (const key of ['maxOutputTokens', 'contextBudget', 'maxTurns', 'temperature']) {
+          assert.equal(Object.hasOwn(params, key), false);
+        }
         assert.deepEqual(params.sandboxPolicy, workspace
           ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false, excludeTmpdirEnvVar: true, excludeSlashTmp: true }
           : { type: 'readOnly', networkAccess: false });
@@ -171,20 +174,24 @@ test("unloads the run even when close reports a cleanup failure", async (t) => {
   assert.equal((await harness.start(request)).status, "running");
 });
 
-test("rejects execution settings it cannot enforce before launching Codex", async () => {
+test("rejects reasoningEffort off before launching Codex", async () => {
   const harness = new CodexHarness("nonexistent-command");
-  await assert.rejects(harness.start({ ...request, executionPolicy: { reasoningEffort: "low", temperature: 0 } }), /Unsupported Codex execution settings: temperature/);
   await assert.rejects(harness.start({ ...request, executionPolicy: { reasoningEffort: "off" } }), /cannot guarantee reasoningEffort "off"/);
 });
 
-test("warns about maxTurns and starts the Codex turn anyway", async (t) => {
+test("warns about unsupported execution settings and starts the Codex turn anyway", async (t) => {
   const warn = t.mock.method(console, "warn", () => {});
   const harness = fakeHarness("fast");
   t.after(() => harness.close());
-  await harness.start({ ...request, executionPolicy: { reasoningEffort: "low", maxTurns: 1 } });
+  await harness.start({ ...request, executionPolicy: {
+    reasoningEffort: "low", maxTurns: 1, temperature: 0, contextBudget: 65_536, maxOutputTokens: 1024,
+  } });
   assert.equal((await harness.waitForCompletion(request.runId)).status, "completed");
   assert.equal(warn.mock.callCount(), 1);
-  assert.match(String(warn.mock.calls[0]?.arguments[0]), /ignores executionPolicy\.maxTurns/);
+  const warning = String(warn.mock.calls[0]?.arguments[0]);
+  for (const field of ["maxTurns", "temperature", "contextBudget", "maxOutputTokens"]) {
+    assert.ok(warning.includes(field), `Warning must name ${field}`);
+  }
 });
 
 test("requires the gateway key before launching Codex", async () => {

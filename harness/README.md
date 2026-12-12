@@ -36,9 +36,9 @@ When the shell is enabled, `networkAccess` sets its sandbox network policy. Code
 
 Both adapters validate `request.executionPolicy` before starting work.
 
-- **Codex:** Sends an explicit `reasoningEffort` (for example, `low`) with `turn/start`. It rejects `off`: leaving effort unset would let the upstream model choose a default, and the gateway's GPT-6.2 Sol route does not accept `none`. Codex logs a warning and ignores `maxTurns`; it does not enforce a tool-round limit.
+- **Codex:** Sends an explicit `reasoningEffort` (for example, `low`) with `turn/start`. It rejects `off`: leaving effort unset would let the upstream model choose a default, and the gateway's GPT-6.2 Sol route does not accept `none`. Codex logs a warning and ignores `maxTurns`, `maxOutputTokens`, `contextBudget`, and `temperature`. Do not rely on those values as limits for Codex runs.
 - **Pi Durable:** Sets the conversation's `thinkingLevel` and optional `maxTurns`. Pi counts tool rounds, not API requests; the round that reaches the limit can still run its tools. The conversation stores these settings for resume. Pi rejects levels it would otherwise substitute. A Pi thinking level is a request to the model, not a guarantee about hidden reasoning at the gateway.
-- **Neither adapter:** Currently accepts `maxOutputTokens`, `contextBudget`, or `temperature` as a per-run setting.
+- **Unsupported in Pi Durable:** `maxOutputTokens`, `contextBudget`, and `temperature` still cause an error.
 
 ### Codex tests
 
