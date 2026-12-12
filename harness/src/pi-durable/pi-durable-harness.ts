@@ -3,7 +3,7 @@ import type { AgentRun, AgentRunRequest, AgentRunStatus } from "../contracts/typ
 import { mkdir, stat } from "node:fs/promises";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AssistantEntry, createRegistry, Harness, type Conversation, type Submission, type SubmissionRecord, type Tx } from "@earendil-works/pi-durable";
-import { createModels } from "@earendil-works/pi-ai/models";
+import { clampThinkingLevel, createModels } from "@earendil-works/pi-ai/models";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { nexusGateWayLiteProvider } from "./nexus-gateway-litellm-provider.ts";
 import { createAgneyaToolGuard } from "./extensions/agneya-tool-guard.ts";
@@ -11,6 +11,7 @@ import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { readRunPolicy, saveRunPolicy } from "../persistence/run-policy-store.ts";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { isSupportedPiCapability, resolvePiTools } from "./pi-durable-tool-policy.ts";
+import { resolvePiExecutionPolicy } from "./pi-durable-execution-policy.ts";
 import { isDeepStrictEqual } from "node:util";
 import {
   validateToolPolicy,
@@ -33,6 +34,7 @@ export class PiDurable implements AgentHarness {
   readonly models = createModels();
 
   async start(request: AgentRunRequest): Promise<AgentRun> {
+    const executionConfig = resolvePiExecutionPolicy(request.executionPolicy);
     if (this.activeRun?.runId === request.runId) {
       const policy = validateToolPolicy(request.toolpolicy, isSupportedPiCapability);
 
@@ -40,6 +42,7 @@ export class PiDurable implements AgentHarness {
         throw new Error(`Tool policy mismatch for run ${request.runId}.`);
       }
 
+      await this.assertExecutionPolicy(this.activeRun.root, request.runId, executionConfig);
       return this.describeRun(
         this.activeRun,
         await this.activeRun.submission.status(this.context)
@@ -60,6 +63,9 @@ export class PiDurable implements AgentHarness {
       const provider = await this.initializeModels();
       const model = this.models.getModel(provider.id, request.model);
       if (!model) throw new Error(`Unknown Nexus Gateway model: ${request.model}`);
+      if (clampThinkingLevel(model, executionConfig.thinkingLevel) !== executionConfig.thinkingLevel) {
+        throw new Error(`Model ${request.model} does not support reasoningEffort ${executionConfig.thinkingLevel}.`);
+      }
 
       await mkdir("./sessions", { recursive: true, mode: 0o700 });
       const policy = await saveRunPolicy(path, request.toolpolicy, isSupportedPiCapability);
@@ -70,9 +76,12 @@ export class PiDurable implements AgentHarness {
           model: { provider: provider.id, modelId: request.model },
           instructions: request.systemPrompt,
           cwd: request.workingDirectory,
+          ...executionConfig,
           tools: resolvePiTools(policy)
         },
       });
+      // root() uses existing settings when the conversation already exists.
+      await this.assertExecutionPolicy(root, request.runId, executionConfig);
       const submission = await root.submit(
         { type: "input", content: request.task, requestId: request.runId },
         context,
@@ -92,6 +101,17 @@ export class PiDurable implements AgentHarness {
       throw error;
     } finally {
       this.opening = false;
+    }
+  }
+
+  private async assertExecutionPolicy(
+    root: Conversation,
+    runId: string,
+    expected: ReturnType<typeof resolvePiExecutionPolicy>,
+  ): Promise<void> {
+    const { thinkingLevel, maxTurns } = await root.agent(this.context);
+    if (thinkingLevel !== expected.thinkingLevel || maxTurns !== expected.maxTurns) {
+      throw new Error(`Execution policy mismatch for run ${runId}.`);
     }
   }
 
