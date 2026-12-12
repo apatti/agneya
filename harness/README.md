@@ -34,9 +34,9 @@ When the shell is enabled, `networkAccess` sets its sandbox network policy. Code
 
 ### Execution policy
 
-Both adapters validate `request.executionPolicy` before starting work. They reject unsupported settings rather than ignoring them.
+Both adapters validate `request.executionPolicy` before starting work.
 
-- **Codex:** Sends an explicit `reasoningEffort` (for example, `low`) with `turn/start`. It rejects `off`: leaving effort unset would let the upstream model choose a default, and the gateway's GPT-6.2 Sol route does not accept `none`. Codex App Server does not expose a hard per-run tool-round limit in this adapter.
+- **Codex:** Sends an explicit `reasoningEffort` (for example, `low`) with `turn/start`. It rejects `off`: leaving effort unset would let the upstream model choose a default, and the gateway's GPT-6.2 Sol route does not accept `none`. Codex logs a warning and ignores `maxTurns`; it does not enforce a tool-round limit.
 - **Pi Durable:** Sets the conversation's `thinkingLevel` and optional `maxTurns`. Pi counts tool rounds, not API requests; the round that reaches the limit can still run its tools. The conversation stores these settings for resume. Pi rejects levels it would otherwise substitute. A Pi thinking level is a request to the model, not a guarantee about hidden reasoning at the gateway.
 - **Neither adapter:** Currently accepts `maxOutputTokens`, `contextBudget`, or `temperature` as a per-run setting.
 
@@ -57,7 +57,7 @@ pnpm --filter @agneya/harness test:harness:codex:local
 pnpm --filter @agneya/harness test:harness:codex:hosted
 ```
 
-The local test requires MTPLX Quality on port `8000`. It uses the `inkling-2-mini-quality` route, which has no hosted fallback in the checked-in config, and checks that Codex creates the requested file in a temporary workspace. The hosted test sends one prompt to `gpt-6.2-sol` and may incur a charge. It checks the gateway route, not which upstream deployment served it.
+The local tests require MTPLX Quality on port `8000`. They use the `inkling-2-mini-quality` route, which has no hosted fallback in the checked-in config. One checks file creation in a temporary workspace. The other asks Codex to implement a calculator and independently reruns the generated tests in a separate Node process with no inherited credentials and limited permissions. The hosted test sends one prompt to `gpt-6.2-sol` and may incur a charge. It checks the gateway route, not which upstream deployment served it.
 
 ## Nexus Gateway provider smoke test
 

@@ -173,8 +173,18 @@ test("unloads the run even when close reports a cleanup failure", async (t) => {
 
 test("rejects execution settings it cannot enforce before launching Codex", async () => {
   const harness = new CodexHarness("nonexistent-command");
-  await assert.rejects(harness.start({ ...request, executionPolicy: { reasoningEffort: "low", maxTurns: 1 } }), /Unsupported Codex execution settings: maxTurns/);
+  await assert.rejects(harness.start({ ...request, executionPolicy: { reasoningEffort: "low", temperature: 0 } }), /Unsupported Codex execution settings: temperature/);
   await assert.rejects(harness.start({ ...request, executionPolicy: { reasoningEffort: "off" } }), /cannot guarantee reasoningEffort "off"/);
+});
+
+test("warns about maxTurns and starts the Codex turn anyway", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const harness = fakeHarness("fast");
+  t.after(() => harness.close());
+  await harness.start({ ...request, executionPolicy: { reasoningEffort: "low", maxTurns: 1 } });
+  assert.equal((await harness.waitForCompletion(request.runId)).status, "completed");
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0]?.arguments[0]), /ignores executionPolicy\.maxTurns/);
 });
 
 test("requires the gateway key before launching Codex", async () => {
