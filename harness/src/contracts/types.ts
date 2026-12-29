@@ -1,5 +1,5 @@
-import { ExecutionPolicy, ReasoningEffort } from "./execution-policy.js";
-import { ToolPolicy } from "./tool-policy.ts";
+import type { ExecutionPolicy, ReasoningEffort } from "./execution-policy.js";
+import type { ToolPolicy } from "./tool-policy.js";
 
 export interface AgentRunRequest{
   runId: string;

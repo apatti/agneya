@@ -7,7 +7,7 @@ Autonomous software engineering platform.
 | `nexus-gateway/` | Python 3.14 | uv |
 | `cockpit/` | TypeScript | pnpm |
 | [`harness/`](harness/README.md) | TypeScript | pnpm |
-| `throne-orchestrator/` | TypeScript | pnpm |
+| [`throne-orchestrator/`](throne-orchestrator/README.md) | TypeScript | pnpm |
 
 ## Local setup
 
@@ -21,4 +21,4 @@ pnpm typecheck
 
 To check just one TypeScript package, run `pnpm --filter @agneya/harness typecheck`. The same command works with `@agneya/cockpit` or `@agneya/throne-orchestrator`.
 
-The two workspaces share a repository but resolve dependencies separately. Commit changes to `uv.lock` or `pnpm-lock.yaml` alongside dependency changes. The TypeScript packages are scaffolds only: they have no runtime entry points or framework dependencies yet.
+The two workspaces share a repository but resolve dependencies separately. Commit changes to `uv.lock` or `pnpm-lock.yaml` alongside dependency changes.

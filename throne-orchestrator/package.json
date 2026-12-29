@@ -3,6 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit false --rootDir src --outDir dist",
+    "test:gitmanager": "tsc -p tsconfig.test.json --noEmit false && node --test dist/test-build/tests/gitmanager.test.js",
+    "test:agent-run": "tsc -p tsconfig.test.json --noEmit false && AGNEYA_AGENT_RUN_SMOKE=1 node --env-file-if-exists=.env --test dist/test-build/tests/agent-run-workflow.test.js",
+    "smoke:dbostest": "pnpm run build && node --env-file-if-exists=.env dist/smoke/dbostest.js"
+  },
+  "dependencies": {
+    "@agneya/harness": "workspace:*",
+    "@dbos-inc/dbos-sdk": "^5.7.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
   }
 }
