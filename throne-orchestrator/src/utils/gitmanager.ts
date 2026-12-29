@@ -5,17 +5,21 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
+export interface BranchWorktree {
+  readonly kind: "branch";
+  readonly path: string;
+  readonly branch: string;
+}
+
+export interface DetachedWorktree {
+  readonly kind: "detached";
+  readonly path: string;
+  readonly commit: string;
+}
+
 export type GitWorktree =
-  | {
-      readonly kind: "branch";
-      readonly path: string;
-      readonly branch: string;
-    }
-  | {
-      readonly kind: "detached";
-      readonly path: string;
-      readonly commit: string;
-    };
+  | BranchWorktree
+  | DetachedWorktree;
 
 /** Local Git operations on a trusted repository. Serialize changes to the same checkout. */
 export class GitManager {
@@ -26,7 +30,10 @@ export class GitManager {
   }
 
   /** Create a new branch in a linked worktree. Relative paths are resolved from the repo root. */
-  async createWorktree(path: string, branch: string, startPoint = "HEAD"): Promise<Extract<GitWorktree, { kind: "branch" }>> {
+  async createWorktree(
+    path: string,
+    branch: string,
+    startPoint = "HEAD"): Promise<BranchWorktree> {
     const root = await this.repositoryRoot();
     if (await this.git(root, "check-ref-format", "--branch", branch) !== branch) {
       throw new Error(`Expected a literal branch name: ${branch}`);
@@ -40,7 +47,7 @@ export class GitManager {
   async createDetachedWorktree(
     path: string,
     ref: string
-  ): Promise<Extract<GitWorktree, { kind: "detached" }>> {
+  ): Promise<DetachedWorktree> {
     const root = await this.repositoryRoot();
     const commit = await this.resolveCommit(root, ref);
     const destination = resolve(root, path);
@@ -63,7 +70,9 @@ export class GitManager {
   }
 
   /** Stage all changes in the linked worktree, then commit and return its new HEAD. */
-  async commitWorktree(worktree: GitWorktree, message: string): Promise<string> {
+  async commitWorktree(
+    worktree: BranchWorktree,
+    message: string): Promise<string> {
     if (worktree.kind !== "branch") throw new Error("Committing requires a branch worktree.");
     if (!message.trim()) throw new Error("Commit message cannot be empty.");
     const path = await this.linkedPath(await this.repositoryRoot(), worktree);
@@ -73,7 +82,9 @@ export class GitManager {
   }
 
   /** Rebase the linked worktree onto a commit-ish. A conflict is left for the caller to resolve or abort. */
-  async rebaseWorktree(worktree: GitWorktree, onto: string): Promise<string> {
+  async rebaseWorktree(
+    worktree: BranchWorktree,
+    onto: string): Promise<string> {
     if (worktree.kind !== "branch") throw new Error("Rebasing requires a branch worktree.");
     const root = await this.repositoryRoot();
     const path = await this.linkedPath(root, worktree);
@@ -84,7 +95,10 @@ export class GitManager {
   }
 
   /** Merge the source worktree's committed HEAD into the target worktree's branch. */
-  async mergeWorktree(source: GitWorktree, target: GitWorktree): Promise<string> {
+  async mergeWorktree(
+    source: GitWorktree,
+    target: BranchWorktree,
+    expectedCommit: string): Promise<string> {
     if (target.kind !== "branch") throw new Error("The merge target must be a branch worktree.");
     const root = await this.repositoryRoot();
     const sourcePath = await this.registeredPath(root, source);
@@ -94,6 +108,9 @@ export class GitManager {
     await this.requireClean(sourcePath);
     await this.requireClean(targetPath);
     const head = await this.resolveCommit(sourcePath, "HEAD");
+    if (head !== expectedCommit) {
+      throw new Error("The source worktree has changed since the merge was requested.");
+    }
     await this.git(targetPath, "merge", "--ff", "--no-edit", "--no-autostash", head);
     return this.resolveCommit(targetPath, "HEAD");
   }
