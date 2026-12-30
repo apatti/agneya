@@ -1,4 +1,4 @@
-import type { AgentRunRequest } from "@agneya/harness";
+import type { AgentRunRequest } from "@sutra/harness";
 
 export type HarnessType = "pi-durable" | "codex";
 

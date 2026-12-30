@@ -2,7 +2,7 @@ import {
   PiDurable,
   CodexHarness,
   type AgentHarness,
-} from '@agneya/harness';
+} from '@sutra/harness';
 
 import type { HarnessType } from './types.js';
 

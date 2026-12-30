@@ -4,21 +4,14 @@ Autonomous software engineering platform.
 
 | Package | Language | Workspace |
 | --- | --- | --- |
-| `nexus-gateway/` | Python 3.14 | uv |
 | `cockpit/` | TypeScript | pnpm |
-| [`harness/`](harness/README.md) | TypeScript | pnpm |
 | [`throne-orchestrator/`](throne-orchestrator/README.md) | TypeScript | pnpm |
 
 ## Local setup
 
-Install uv, Python 3.14, Node.js, and the pnpm version pinned in `package.json`. From the repository root:
-
-```sh
-uv sync --locked --package nexus-gateway
-pnpm install --frozen-lockfile
-pnpm typecheck
-```
-
-To check just one TypeScript package, run `pnpm --filter @agneya/harness typecheck`. The same command works with `@agneya/cockpit` or `@agneya/throne-orchestrator`.
-
-The two workspaces share a repository but resolve dependencies separately. Commit changes to `uv.lock` or `pnpm-lock.yaml` alongside dependency changes.
+Check out [Sutra](https://github.com/apatti/sutra) alongside this repository as
+`../sutra`. Install its dependencies first with `pnpm install --frozen-lockfile`
+in Sutra. The orchestrator links directly to its TypeScript harness.
+Use Node 24 and the pinned pnpm version. Run `pnpm install --frozen-lockfile`
+and `pnpm typecheck` here. For live tests start LiteGateway in Sutra and
+follow [the orchestrator instructions](throne-orchestrator/README.md).

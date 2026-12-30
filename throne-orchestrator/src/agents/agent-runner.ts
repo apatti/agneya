@@ -1,4 +1,4 @@
-import type { AgentRun } from "@agneya/harness";
+import type { AgentRun } from "@sutra/harness";
 import type { AgentExecutionRequest } from "./types.js";
 import { createHarness } from "./harness-factory.js";
 

@@ -16,7 +16,7 @@ To compile without connecting to the database, run `pnpm --filter @agneya/throne
 
 ## Agent run workflow integration test
 
-Start Postgres and LiteGateway. Set `DBOS_SYSTEM_DATABASE_URL` in `throne-orchestrator/.env` or in your shell. The test uses `LITELLM_MASTER_KEY` from the environment if set; otherwise it reads just that key from `nexus-gateway/litegateway/.env`. From the repository root:
+Start Postgres and LiteGateway. Set `DBOS_SYSTEM_DATABASE_URL` in `throne-orchestrator/.env` or in your shell. Set `LITELLM_MASTER_KEY` in the test environment or in the untracked orchestrator .env file. From the repository root:
 
 ```sh
 pnpm --filter @agneya/throne-orchestrator test:agent-run
