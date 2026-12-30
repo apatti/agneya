@@ -10,7 +10,7 @@
     "smoke:dbostest": "pnpm run build && node --env-file-if-exists=.env dist/smoke/dbostest.js"
   },
   "dependencies": {
-    "@agneya/harness": "workspace:*",
+    "@sutra/harness": "link:../../sutra/harness",
     "@dbos-inc/dbos-sdk": "^5.7.0"
   },
   "devDependencies": {

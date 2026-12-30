@@ -1,6 +1,6 @@
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import type { AgentExecutionRequest } from "../agents/types.js";
-import type { AgentRun } from "@agneya/harness";
+import type { AgentRun } from "@sutra/harness";
 import { AgentRunner } from "../agents/agent-runner.js";
 
 export class AgentRunWorkflow

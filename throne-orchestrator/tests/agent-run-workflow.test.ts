@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { parseEnv } from "node:util";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import { AgentRunWorkflow } from "../src/workflows/agentRunWorkflow.js";
 
@@ -12,15 +10,7 @@ test("AgentRunWorkflow runs Pi Durable through DBOS", {
 }, async (t) => {
   const systemDatabaseUrl = process.env.DBOS_SYSTEM_DATABASE_URL;
   assert.ok(systemDatabaseUrl, "Set DBOS_SYSTEM_DATABASE_URL for the workflow smoke test");
-  if (!process.env.LITELLM_MASTER_KEY?.trim()) {
-    const gatewayEnv = await readFile("../nexus-gateway/litegateway/.env", "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return "";
-    });
-    const key = parseEnv(gatewayEnv).LITELLM_MASTER_KEY;
-    assert.ok(key?.trim(), "Set LITELLM_MASTER_KEY or configure nexus-gateway/litegateway/.env");
-    process.env.LITELLM_MASTER_KEY = key;
-  }
+  assert.ok(process.env.LITELLM_MASTER_KEY?.trim(), "Set LITELLM_MASTER_KEY for the gateway smoke test");
 
   DBOS.setConfig({ name: "agneya-throne", systemDatabaseUrl, runAdminServer: false });
   await DBOS.launch();
