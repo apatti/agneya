@@ -13,7 +13,7 @@ export class ArchitectureWorkflow {
 
   // Call steps from workflows
   @DBOS.workflow()
-  static async exampleWorkflow() {
+  static async workflow() {
     await ArchitectureWorkflow.stepOne();
     await ArchitectureWorkflow.stepTwo();
   }
